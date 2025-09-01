@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard Operacional de Drones</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    #map { height: 500px; }
+    body { font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji"; }
+    .kpi-card { @apply bg-gray-800 p-6 rounded-lg shadow-lg flex items-center; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white antialiased">
+  <div class="container mx-auto p-4 md:p-8">
+    <header class="mb-8">
+      <h1 class="text-4xl font-bold text-cyan-400 flex items-center">
+        <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-drone mr-3"><path d="M12 18.5A2.5 2.5 0 0 1 7.7 21H6a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1h1.7a2.5 2.5 0 0 1 4.6 0H18a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-1.7a2.5 2.5 0 0 1-4.6 0Z"/><path d="M12 2v4"/><path d="M12 10.5V16"/><path d="m18 6-4 4"/><path d="m6 6 4 4"/><path d="M21 16h-3a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1h3"/><path d="M3 16h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3"/></svg>
+        Dashboard Operacional de Drones
+      </h1>
+      <p class="text-gray-400 mt-2">Monitoramento em tempo real da frota e das operações de entrega.</p>
+    </header>
+
+    <!-- KPIs -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6 mb-8">
+      <div class="kpi-card">
+        <i data-lucide="drone" class="w-12 h-12 text-cyan-400"></i>
+        <div class="ml-4"><div id="kpi-drones" class="text-3xl font-bold">0</div><div class="text-gray-400">Drones na Frota</div></div>
+      </div>
+      <div class="kpi-card">
+        <i data-lucide="send" class="w-12 h-12 text-green-400"></i>
+        <div class="ml-4"><div id="kpi-emvoo" class="text-3xl font-bold">0</div><div class="text-gray-400">Drones em Voo</div></div>
+      </div>
+      <div class="kpi-card">
+        <i data-lucide="package-search" class="w-12 h-12 text-yellow-400"></i>
+        <div class="ml-4"><div id="kpi-pendentes" class="text-3xl font-bold">0</div><div class="text-gray-400">Entregas Pendentes</div></div>
+      </div>
+      <div class="kpi-card">
+        <i data-lucide="package-check" class="w-12 h-12 text-blue-400"></i>
+        <div class="ml-4"><div id="kpi-concluidas" class="text-3xl font-bold">0</div><div class="text-gray-400">Entregas Concluídas</div></div>
+      </div>
+      <div class="kpi-card">
+        <i data-lucide="clock" class="w-12 h-12 text-purple-400"></i>
+        <div class="ml-4"><div id="kpi-sla" class="text-3xl font-bold">0%</div><div class="text-gray-400">SLA Cumprido</div></div>
+      </div>
+    </div>
+
+    <!-- Conteúdo Principal -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <!-- Mapa + Log -->
+      <div class="lg:col-span-2 space-y-8">
+        <div class="bg-gray-800 p-4 rounded-lg shadow-lg">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-xl font-semibold">Mapa de Operações</h2>
+            <button id="exportar-btn" class="bg-gray-700 hover:bg-gray-600 text-white font-semibold py-2 px-3 rounded-lg">Exportar CSV</button>
+          </div>
+          <div id="map" class="rounded-md z-0"></div>
+        </div>
+        <div class="bg-gray-800 p-4 rounded-lg shadow-lg">
+          <h2 class="text-xl font-semibold mb-4">Log de Eventos do Sistema</h2>
+          <div id="log" class="h-64 overflow-y-auto bg-gray-900 rounded p-2 font-mono text-sm text-gray-300"></div>
+        </div>
+      </div>
+
+      <!-- Status da Frota + Nova Entrega -->
+      <div class="space-y-8">
+        <div class="bg-gray-800 p-4 rounded-lg shadow-lg">
+          <h2 class="text-xl font-semibold mb-4">Status da Frota</h2>
+          <div id="drone-list" class="space-y-3"></div>
+        </div>
+
+        <div class="bg-gray-800 p-4 rounded-lg shadow-lg">
+          <h2 class="text-xl font-semibold mb-4">Registrar Nova Entrega</h2>
+          <form id="nova-entrega-form" class="space-y-4">
+            <div>
+              <label for="peso" class="block text-sm font-medium text-gray-400">Peso do Pacote (kg)</label>
+              <input type="number" id="peso" step="0.1" min="0.1" required class="mt-1 block w-full bg-gray-700 border-gray-600 rounded-md shadow-sm focus:ring-cyan-500 focus:border-cyan-500 text-white p-2">
+            </div>
+            <div>
+              <label for="destino" class="block text-sm font-medium text-gray-400">Destino</label>
+              <select id="destino" class="mt-1 block w-full bg-gray-700 border-gray-600 rounded-md shadow-sm focus:ring-cyan-500 focus:border-cyan-500 text-white p-2">
+                <option value="-19.8653,-43.9711">Mineirão</option>
+                <option value="-19.9328,-43.9366">Praça da Liberdade</option>
+                <option value="-19.9767,-43.9456">BH Shopping</option>
+                <option value="-19.8517,-43.9649">Aeroporto da Pampulha</option>
+              </select>
+            </div>
+            <div>
+              <label for="prioridade" class="block text-sm font-medium text-gray-400">Prioridade</label>
+              <select id="prioridade" class="mt-1 block w-full bg-gray-700 border-gray-600 rounded-md shadow-sm focus:ring-cyan-500 focus:border-cyan-500 text-white p-2">
+                <option value="1">Alta (Urgente)</option>
+                <option value="2">Média (Normal)</option>
+                <option value="3">Baixa</option>
+              </select>
+            </div>
+            <button type="submit" class="w-full bg-cyan-600 hover:bg-cyan-700 text-white font-bold py-2 px-4 rounded-lg transition">Adicionar Entrega</button>
+          </form>
+        </div>
+
+        <button id="run-allocation-btn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg transition flex items-center justify-center">
+          <i data-lucide="play-circle" class="mr-2"></i> Rodar Alocação Manualmente
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+
+    // ======= CONFIG INICIAL =======
+    const BASE_BH = { lat: -19.9245, lon: -43.9352, nome: "Base DTI - Savassi" };
+
+    // Taxa base de consumo de bateria (aprox). Ajuste simples por peso: +2% por kg para ida+volta / 10km.
+    const CONSUMO_BASE_POR_KM = 1.8; // % por km (aproximação para a simulação)
+    const FATOR_PESO = 0.2; // +0,2% por kg por km
+
+    // Drones de exemplo (inclui bateria e quilometragem acumulada)
+    let drones = [
+      { id: 101, modelo: "Lightweight", capacidade_kg: 2.0, autonomia_km: 12.0, status: 'disponivel', bateria: 100, km_total: 0, localizacao: BASE_BH, marker: null },
+      { id: 102, modelo: "Heavy-Duty", capacidade_kg: 5.0, autonomia_km: 28.0, status: 'disponivel', bateria: 100, km_total: 0, localizacao: BASE_BH, marker: null },
+      { id: 103, modelo: "Long-Range", capacidade_kg: 3.0, autonomia_km: 32.0, status: 'disponivel', bateria: 100, km_total: 0, localizacao: BASE_BH, marker: null },
+      { id: 104, modelo: "Lightweight", capacidade_kg: 2.0, autonomia_km: 10.0, status: 'em_manutencao', bateria: 75, km_total: 120, localizacao: BASE_BH, marker: null },
+    ];
+
+    let entregas = [];
+    let voos = [];
+    let entregaIdCounter = 5001;
+
+    // ======= MAPA (Leaflet) =======
+    const map = L.map('map').setView([BASE_BH.lat, BASE_BH.lon], 13);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OpenStreetMap & CARTO' }).addTo(map);
+
+    const icon = (name, color, size=[30, 80]) => L.icon({ iconUrl: `https://api.iconify.design/lucide/${name}.svg?color=${encodeURIComponent(color)}`, iconSize: size });
+    const baseIcon = icon('home', '#06b6d4', [32, 80]);
+    const droneIconDisponivel = icon('drone', '#22c55e');
+    const droneIconEmVoo = icon('drone', '#f97316');
+    const entregaIcon = icon('package', '#3b82f6', [25, 70]);
+
+    L.marker([BASE_BH.lat, BASE_BH.lon], { icon: baseIcon }).addTo(map).bindPopup(BASE_BH.nome);
+
+    // ======= UTILS =======
+    const km = (lat1, lon1, lat2, lon2) => {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    const now = () => new Date();
+    const fmt2 = (n) => (Math.round(n * 100) / 100).toFixed(2);
+
+    function consumoBateria(distanciaKm, pesoKg){
+      // Consumo aproximado: base + fator peso
+      return distanciaKm * (CONSUMO_BASE_POR_KM + FATOR_PESO * pesoKg);
+    }
+
+    function prazoEmMinutos(prioridade){
+      // SLA simples por prioridade
+      return prioridade === 1 ? 15 : prioridade === 2 ? 30 : 60;
+    }
+
+    function log(msg, type='info'){
+      const el = document.getElementById('log');
+      const time = new Date().toLocaleTimeString('pt-BR');
+      const colors = { info:'text-gray-400', success:'text-green-400', warn:'text-yellow-400', error:'text-red-400' };
+      el.innerHTML += `<p><span class="text-cyan-500">[${time}]</span> <span class="${colors[type]}">${msg}</span></p>`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    // ======= UI =======
+    function atualizarKPIs(){
+      const kpi = (id,v) => document.getElementById(id).innerText = v;
+      const pend = entregas.filter(e=>e.status_entrega==='pendente').length;
+      const concl = entregas.filter(e=>e.status_entrega==='entregue').length;
+      const emvoo = drones.filter(d=>d.status==='em_voo').length;
+      const total = drones.length;
+      const totalComSLA = entregas.filter(e=>e.status_entrega==='entregue' && e.sla_cumprido===true).length;
+      const sla = (concl>0) ? Math.round((totalComSLA/concl)*100) : 0;
+      kpi('kpi-drones', total);
+      kpi('kpi-emvoo', emvoo);
+      kpi('kpi-pendentes', pend);
+      kpi('kpi-concluidas', concl);
+      kpi('kpi-sla', sla+"%");
+    }
+
+    function atualizarListaDrones(){
+      const list = document.getElementById('drone-list');
+      list.innerHTML = '';
+      drones.forEach(d => {
+        let statusColor = 'text-gray-500', statusText = 'Manutenção';
+        if(d.status==='disponivel'){ statusColor='text-green-400'; statusText='Disponível'; }
+        if(d.status==='em_voo'){ statusColor='text-yellow-400'; statusText='Em Voo'; }
+        list.innerHTML += `
+          <div class="bg-gray-700 p-3 rounded-md flex justify-between items-center">
+            <div>
+              <p class="font-bold">${d.id} - ${d.modelo}</p>
+              <p class="text-xs text-gray-400">Carga: ${d.capacidade_kg}kg | Autonomia: ${d.autonomia_km}km | Bateria: ${Math.round(d.bateria)}%</p>
+              <p class="text-xs text-gray-500">KM acumulado: ${fmt2(d.km_total)} km</p>
+            </div>
+            <span class="font-semibold ${statusColor}">${statusText}</span>
+          </div>`;
+      });
+    }
+
+    function atualizarMapa(){
+      // Drones
+      drones.forEach(drone => {
+        if(drone.marker) drone.marker.remove();
+        if(drone.status !== 'em_manutencao'){
+          const ic = drone.status==='disponivel' ? droneIconDisponivel : droneIconEmVoo;
+          drone.marker = L.marker([drone.localizacao.lat, drone.localizacao.lon], { icon: ic })
+            .addTo(map)
+            .bindPopup(`Drone ${drone.id} (${drone.status})`);
+        }
+      });
+      // Entregas
+      entregas.forEach(e => {
+        if(e.status_entrega==='pendente' && !e.marker){
+          e.marker = L.marker([e.destino.lat, e.destino.lon], { icon: entregaIcon })
+            .addTo(map).bindPopup(`Entrega ${e.id} (P${e.prioridade})`);
+        } else if(e.status_entrega!=='pendente' && e.marker){
+          e.marker.remove(); e.marker = null;
+        }
+      });
+    }
+
+    function atualizarDashboard(){
+      atualizarKPIs();
+      atualizarListaDrones();
+      atualizarMapa();
+    }
+
+    // ======= ALOCAÇÃO =======
+    function alocarVoos(){
+      log('Iniciando ciclo de alocação de voos...');
+      const fila = entregas
+        .filter(e=>e.status_entrega==='pendente')
+        .sort((a,b)=> a.prioridade!==b.prioridade ? a.prioridade-b.prioridade : new Date(a.data_criacao)-new Date(b.data_criacao));
+
+      if(fila.length===0){ log('Nenhuma entrega pendente.'); return; }
+
+      const livres = drones.filter(d=>d.status==='disponivel');
+      if(livres.length===0){ log('Nenhum drone disponível.', 'warn'); return; }
+
+      fila.forEach(entrega => {
+        if(entrega.status_entrega!=='pendente') return;
+        let match = null;
+
+        // Escolhe o primeiro drone que atende capacidade e bateria/autonomia
+        for(const d of livres){
+          if(d.status!=='disponivel') continue;
+          if(d.capacidade_kg < entrega.peso_kg) continue;
+          const dist = km(d.localizacao.lat, d.localizacao.lon, entrega.destino.lat, entrega.destino.lon) * 2; // ida e volta
+          if(dist > d.autonomia_km) continue; // checagem de autonomia
+
+          // checagem de bateria com consumo aproximado
+          const consumo = consumoBateria(dist, entrega.peso_kg);
+          if(d.bateria - consumo < 20) { // mantém reserva de 20%
+            continue;
+          }
+
+          match = { drone: d, dist };
+          break;
+        }
+
+        if(!match){ log(`FALHA: Sem drone compatível p/ entrega ${entrega.id}.`, 'warn'); return; }
+
+        const d = match.drone; const dist = match.dist;
+        d.status = 'em_voo';
+        entrega.status_entrega = 'alocada';
+        const voo = { droneId: d.id, entregaId: entrega.id, distancia: dist, status: 'em_progresso', inicio: now(), fim: null };
+        voos.push(voo);
+
+        log(`SUCESSO: Drone ${d.id} alocado para entrega ${entrega.id}. Distância: ${fmt2(dist)} km`, 'success');
+        simularVoo(d, entrega, voo);
+      });
+
+      atualizarDashboard();
+    }
+
+    function simularVoo(drone, entrega, voo){
+      const tempo = 9000 + Math.random()*6000; // 9–15s
+      log(`Drone ${drone.id} iniciou voo p/ entrega ${entrega.id}. Duração estimada: ${Math.round(tempo/1000)}s.`);
+
+      // move para destino (simples)
+      drone.localizacao = entrega.destino;
+      atualizarDashboard();
+
+      setTimeout(()=>{
+        entrega.status_entrega = 'entregue';
+        const dist = voo.distancia;
+        const gasto = consumoBateria(dist, entrega.peso_kg);
+        drone.bateria = Math.max(0, drone.bateria - gasto);
+        drone.km_total += dist;
+
+        const prazoMin = prazoEmMinutos(entrega.prioridade);
+        const deadline = new Date(entrega.data_criacao.getTime() + prazoMin*60000);
+        const cumpriuSLA = now() <= deadline;
+        entrega.sla_cumprido = cumpriuSLA;
+
+        log(`ENTREGA ${entrega.id} concluída pelo Drone ${drone.id}. Consumo: ${fmt2(gasto)}% | SLA: ${cumpriuSLA ? 'OK' : 'Fora'}`, cumpriuSLA ? 'success' : 'warn');
+
+        // retorno à base e estado
+        drone.localizacao = BASE_BH;
+        drone.status = (drone.bateria < 25) ? 'em_manutencao' : 'disponivel';
+        if(drone.status==='em_manutencao') log(`Drone ${drone.id} entrou em manutenção (bateria baixa).`, 'warn');
+
+        voo.status = 'concluido';
+        voo.fim = now();
+        atualizarDashboard();
+      }, tempo);
+    }
+
+    // ======= FORM + BOTÕES =======
+    document.getElementById('nova-entrega-form').addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const peso = parseFloat(document.getElementById('peso').value);
+      const [lat, lon] = document.getElementById('destino').value.split(',').map(parseFloat);
+      const prioridade = parseInt(document.getElementById('prioridade').value);
+
+      const nova = {
+        id: entregaIdCounter++, peso_kg: peso, destino: {lat, lon}, prioridade,
+        status_entrega: 'pendente', data_criacao: new Date(), marker: null,
+        sla_cumprido: null
+      };
+      entregas.push(nova);
+      log(`Nova entrega ${nova.id} registrada (P${prioridade}, ${peso}kg).`);
+      atualizarDashboard();
+      e.target.reset();
+    });
+
+    document.getElementById('run-allocation-btn').addEventListener('click', alocarVoos);
+
+    document.getElementById('exportar-btn').addEventListener('click', ()=>{
+      // Exporta entregas + voos para CSV
+      const rows = [];
+      rows.push(['tipo','id','droneId','entregaId','peso_kg','prioridade','status','distancia_km','inicio','fim','sla_cumprido']);
+      voos.forEach(v=>{
+        rows.push(['voo','', v.droneId, v.entregaId, '', '', v.status, fmt2(v.distancia), v.inicio?.toISOString()||'', v.fim?.toISOString()||'', '']);
+      });
+      entregas.forEach(e=>{
+        rows.push(['entrega', e.id, '', '', e.peso_kg, e.prioridade, e.status_entrega, '', e.data_criacao.toISOString(), '', e.sla_cumprido]);
+      });
+      const csv = rows.map(r=>r.join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'operacao_drones.csv'; a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // ======= INICIALIZAÇÃO =======
+    window.onload = () => {
+      log('Dashboard iniciado. Sistema operacional.');
+      atualizarDashboard();
+      setInterval(alocarVoos, 15000);
+    }
+  </script>
+</body>
+</html>
